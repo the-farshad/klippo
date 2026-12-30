@@ -6,8 +6,8 @@
 #   - llama-server: the GGUF model $MODEL on the GPUs in $GPUS,
 #     at 127.0.0.1:8000 with model name "klippo" (klippo.py's defaults)
 #   - systemd user service "klippo-llm": starts at login, restarts if it crashes
-#   - GNOME hotkeys Ctrl+Alt+G (fix) and Ctrl+Alt+F (formal), run with GDK_BACKEND=x11 because
-#     on Wayland a background script cannot read the clipboard otherwise
+#   - GNOME hotkeys from setup-shortcuts.sh: Ctrl+Alt+G (fix), Ctrl+Alt+F (formal), Ctrl+Alt+M (mask),
+#     and Ctrl+Alt+R (restore)
 #
 # Settings, as environment variables or in an optional local.env file next to this script:
 #   MODEL       path to the GGUF model (required)
@@ -18,7 +18,7 @@
 #   MODEL=~/models/Qwen3.5-9B-Q4_K_M.gguf GPUS=1 bash setup-local.sh
 #
 # Undo:  systemctl --user disable --now klippo-llm; rm ~/.config/systemd/user/klippo-llm.service
-#        and delete the two Klippo shortcuts in GNOME Settings → Keyboard → Custom Shortcuts
+#        and delete the Klippo shortcuts in GNOME Settings → Keyboard → Custom Shortcuts
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -30,7 +30,6 @@ if [ -z "${LLAMA_DIR:-}" ]; then
   LLAMA_DIR=$(dirname "$SERVER")
 fi
 LIBS=$LLAMA_DIR${CUDART_DIR:+:$CUDART_DIR}
-KLIPPO=$HERE/klippo.py
 UNIT=$HOME/.config/systemd/user/klippo-llm.service
 
 echo "== 1/3 GPUs seen by llama.cpp"
@@ -61,23 +60,5 @@ systemctl --user restart klippo-llm.service  # restart so a changed model takes 
 echo "started $(basename "$MODEL") on GPU $GPUS; loading takes under a minute"
 
 echo "== 3/3 hotkeys"
-# Use the system gsettings: a copy from Anaconda or another environment earlier in PATH may have
-# no dconf backend and silently write to a file that GNOME never reads.
-G=/usr/bin/gsettings
-BASE=org.gnome.settings-daemon.plugins.media-keys
-P=/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings
-CMD="env GDK_BACKEND=x11 /usr/bin/python3 $KLIPPO"
-# Add the two shortcuts to the existing list, keeping any other custom shortcuts.
-LIST=$($G get $BASE custom-keybindings | /usr/bin/python3 -c '
-import ast, sys
-current = ast.literal_eval(sys.stdin.read().strip().removeprefix("@as "))
-print([p for p in current if p not in sys.argv[1:]] + sys.argv[1:])' "$P/klippo/" "$P/klippo-formal/")
-$G set $BASE custom-keybindings "$LIST"
-$G set $BASE.custom-keybinding:$P/klippo/ name 'Klippo: correct'
-$G set $BASE.custom-keybinding:$P/klippo/ command "$CMD fix"
-$G set $BASE.custom-keybinding:$P/klippo/ binding '<Control><Alt>g'
-$G set $BASE.custom-keybinding:$P/klippo-formal/ name 'Klippo: formal'
-$G set $BASE.custom-keybinding:$P/klippo-formal/ command "$CMD formal"
-$G set $BASE.custom-keybinding:$P/klippo-formal/ binding '<Control><Alt>f'
-echo "Ctrl+Alt+G -> fix, Ctrl+Alt+F -> formal"
+bash "$HERE/setup-shortcuts.sh"
 echo "done. Watch the server with: journalctl --user -u klippo-llm -f"
